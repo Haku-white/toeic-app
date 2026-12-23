@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLoaderData, useNavigate, useParams } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { SESSION_QUERY_OPTIONS } from '../lib/queries/sessionQueryOptions'
 import { getGrammarDrillData, submitGrammarAttempt } from '../lib/queries/grammar'
 import { useGrammarSessionStore } from '../stores/grammarSessionStore'
 import SessionSummary, { SessionSummaryAction } from '../components/SessionSummary'
@@ -20,6 +21,7 @@ export default function GrammarDrill() {
     queryKey: ['grammar-drill', categoryCode],
     queryFn: () => getGrammarDrillData(categoryCode!),
     enabled: !!categoryCode,
+    ...SESSION_QUERY_OPTIONS,
   })
 
   const { currentIndex, selectedIndex, correctCount, answeredCount, answer, advance, resetSession } =
@@ -84,6 +86,8 @@ export default function GrammarDrill() {
   // （25章: 以前はここが手薄でキーボードのみでの操作が完結していなかった）。
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // キー長押しの自動リピートは無視する（最後の問題でEnterを押し続けると結果画面を飛ばしていた）
+      if (event.repeat) return
       if (isSessionComplete) {
         if (event.key === 'Enter') navigate(COMPLETE_SCREEN_LINK_TO)
         return

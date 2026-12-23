@@ -26,6 +26,17 @@ export default function AskTutorPanel({
   const [userQuestion, setUserQuestion] = useState('')
   const mutation = useMutation({ mutationFn: askTutor })
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const onFocusChangeRef = useRef(onFocusChange)
+  useEffect(() => {
+    onFocusChangeRef.current = onFocusChange
+  }, [onFocusChange])
+
+  // テキストエリアにフォーカスしたままパネルが消える（Ctrl+Enterで次の問題へ進む等）と、
+  // onBlurが発火せず親の「質問入力中」状態が残り、下部ヒントが「Enter: 質問を送信」のままになっていた。
+  // アンマウント時に必ず「フォーカスなし」を伝える。
+  useEffect(() => {
+    return () => onFocusChangeRef.current?.(false)
+  }, [])
 
   const snippets =
     choices && choices.length > 0 ? [BASE_SNIPPETS[0], CHOICE_SNIPPET, BASE_SNIPPETS[1]] : BASE_SNIPPETS

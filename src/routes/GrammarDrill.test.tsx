@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import GrammarDrill from './GrammarDrill'
@@ -289,5 +289,35 @@ describe('GrammarDrill', () => {
 
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(await screen.findByText('文法カテゴリ')).toBeInTheDocument()
+  })
+
+  it('ignores an auto-repeated Enter so holding Enter on the last question does not skip the summary', async () => {
+    vi.mocked(getGrammarDrillData).mockResolvedValue({ ...drillData, questions: [drillData.questions[0]] })
+    renderGrammarDrill()
+
+    expect(await screen.findByText('The company ___ its report by Friday.')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: '1' })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(await screen.findByText('セッション完了')).toBeInTheDocument()
+
+    // 押しっぱなしで届く自動リピートでは、結果画面から遷移しない
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true })
+    expect(screen.getByText('セッション完了')).toBeInTheDocument()
+    expect(screen.queryByText('文法カテゴリ')).not.toBeInTheDocument()
+  })
+
+  it('does not refetch (and reshuffle) the questions when the window regains focus mid-session', async () => {
+    vi.mocked(getGrammarDrillData).mockResolvedValue(drillData)
+    renderGrammarDrill()
+    expect(await screen.findByText('The company ___ its report by Friday.')).toBeInTheDocument()
+
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    focusManager.setFocused(undefined)
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(getGrammarDrillData).toHaveBeenCalledTimes(1)
   })
 })
