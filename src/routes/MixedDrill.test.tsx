@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import MixedDrill from './MixedDrill'
@@ -306,5 +306,31 @@ describe('MixedDrill', () => {
 
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(await screen.findByText('ホーム画面')).toBeInTheDocument()
+  })
+
+  it('does not refetch (and reshuffle) the questions when the window regains focus mid-session', async () => {
+    vi.mocked(getMixedDrillQuestions).mockResolvedValue(questions)
+    renderMixedDrill()
+    expect(await screen.findByText('The company ___ its report by Friday.')).toBeInTheDocument()
+
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    focusManager.setFocused(undefined)
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(getMixedDrillQuestions).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores an auto-repeated answer key from a held key', async () => {
+    vi.mocked(getMixedDrillQuestions).mockResolvedValue(questions)
+    renderMixedDrill()
+    expect(await screen.findByText('The company ___ its report by Friday.')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: '1', repeat: true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(submitGrammarAttempt).not.toHaveBeenCalled()
+    expect(screen.queryByText('未来完了形を使う。')).not.toBeInTheDocument()
   })
 })

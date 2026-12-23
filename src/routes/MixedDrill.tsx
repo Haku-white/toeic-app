@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLoaderData, useNavigate } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { SESSION_QUERY_OPTIONS } from '../lib/queries/sessionQueryOptions'
 import { submitGrammarAttempt } from '../lib/queries/grammar'
 import { submitVocabReview } from '../lib/queries/vocab'
 import { getMixedDrillQuestions, mapMixedDrillAnswerToRating, type MixedQuestion } from '../lib/queries/mixedDrill'
@@ -22,6 +23,7 @@ export default function MixedDrill() {
   const { data: questions, isLoading, isError, error } = useQuery({
     queryKey: ['mixed-drill', userId],
     queryFn: () => getMixedDrillQuestions(userId, GRAMMAR_COUNT, VOCAB_COUNT),
+    ...SESSION_QUERY_OPTIONS,
   })
 
   const {
@@ -104,6 +106,8 @@ export default function MixedDrill() {
   // 個別に判定してEnterで「ホームに戻る」へ遷移できるようにする（25章参照）。
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // キー長押しの自動リピートは無視する（最後の問題でEnterを押し続けると結果画面を飛ばしていた）
+      if (event.repeat) return
       if (isSessionComplete) {
         if (event.key === 'Enter') navigate(COMPLETE_SCREEN_LINK_TO)
         return

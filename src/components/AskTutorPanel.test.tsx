@@ -217,5 +217,16 @@ describe('AskTutorPanel', () => {
       fireEvent.blur(textarea)
       expect(onFocusChange).toHaveBeenLastCalledWith(false)
     })
+
+    it('reports "not focused" when the panel unmounts while the textarea still has focus (e.g. Ctrl+Enter to the next question)', () => {
+      const onFocusChange = vi.fn()
+      const { unmount } = renderPanel({ onFocusChange })
+      fireEvent.click(screen.getByRole('button', { name: /もっと詳しく聞く/ }))
+      fireEvent.focus(screen.getByPlaceholderText(/この問題について質問する/))
+      expect(onFocusChange).toHaveBeenLastCalledWith(true)
+
+      unmount()
+      expect(onFocusChange).toHaveBeenLastCalledWith(false)
+    })
   })
 })

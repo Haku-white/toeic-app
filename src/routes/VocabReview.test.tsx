@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import VocabReview from './VocabReview'
@@ -344,5 +344,96 @@ describe('VocabReview', () => {
 
     expect(await screen.findByText('セッション完了')).toBeInTheDocument()
     expect(screen.queryByText('SESSION IMPACT')).not.toBeInTheDocument()
+  })
+
+  describe('セッション中の操作の安定性（2026-12-23）', () => {
+    afterEach(() => {
+      focusManager.setFocused(undefined)
+    })
+
+    it('submits only once when a rating key is pressed twice in quick succession (二重送信防止)', async () => {
+      vi.mocked(getDueVocabCards).mockResolvedValue([sampleCard, { ...sampleCard, vocabWordId: 'word-2', word: 'allocate' }])
+      vi.mocked(submitVocabReview).mockResolvedValue({
+        state: 'learning',
+        dueAt: new Date().toISOString(),
+        stability: 1,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        reps: 1,
+        lapses: 0,
+        lastReviewAt: new Date().toISOString(),
+      })
+
+      renderVocabReview()
+      fireEvent.click(await screen.findByRole('button', { name: '答えを見る' }))
+      expect(await screen.findByText('交渉する')).toBeInTheDocument()
+
+      // 再レンダーを挟まずに続けて押す（isPendingがクロージャに反映される前の2回目）
+      fireEvent.keyDown(window, { key: '3' })
+      fireEvent.keyDown(window, { key: '3' })
+
+      expect(await screen.findByText('allocate')).toBeInTheDocument()
+      expect(submitVocabReview).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(submitVocabReview).mock.calls[0][0]).toMatchObject({ vocabWordId: 'word-1' })
+    })
+
+    it('ignores auto-repeated keydown events from a held key', async () => {
+      vi.mocked(getDueVocabCards).mockResolvedValue([sampleCard])
+      renderVocabReview()
+      expect(await screen.findByText('negotiate')).toBeInTheDocument()
+
+      fireEvent.keyDown(window, { key: 'Enter', repeat: true })
+      expect(screen.queryByText('交渉する')).not.toBeInTheDocument()
+
+      fireEvent.keyDown(window, { key: 'Enter' })
+      expect(await screen.findByText('交渉する')).toBeInTheDocument()
+      fireEvent.keyDown(window, { key: '3', repeat: true })
+      expect(submitVocabReview).not.toHaveBeenCalled()
+    })
+
+    it('shows an error message and lets the user rate again when saving the rating fails', async () => {
+      vi.mocked(getDueVocabCards).mockResolvedValue([sampleCard])
+      vi.mocked(submitVocabReview).mockRejectedValueOnce(new Error('network error'))
+
+      renderVocabReview()
+      fireEvent.click(await screen.findByRole('button', { name: '答えを見る' }))
+      expect(await screen.findByText('交渉する')).toBeInTheDocument()
+
+      fireEvent.keyDown(window, { key: '3' })
+      expect(await screen.findByRole('alert')).toHaveTextContent('保存に失敗しました')
+      // カードは進まず、もう一度評価できる
+      expect(screen.getByText('negotiate')).toBeInTheDocument()
+      vi.mocked(submitVocabReview).mockResolvedValueOnce({
+        state: 'learning',
+        dueAt: new Date().toISOString(),
+        stability: 1,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        reps: 1,
+        lapses: 0,
+        lastReviewAt: new Date().toISOString(),
+      })
+      fireEvent.keyDown(window, { key: '3' })
+      await waitFor(() => expect(submitVocabReview).toHaveBeenCalledTimes(2))
+      expect(await screen.findByText('セッション完了')).toBeInTheDocument()
+    })
+
+    it('does not refetch the due cards when the window regains focus mid-session', async () => {
+      vi.mocked(getDueVocabCards).mockResolvedValue([sampleCard])
+      renderVocabReview()
+      expect(await screen.findByText('negotiate')).toBeInTheDocument()
+
+      act(() => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+
+      // 再取得されていれば非同期に呼ばれるので、少し待ってから確認する
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(getDueVocabCards).toHaveBeenCalledTimes(1)
+      expect(getVocabProgressStats).toHaveBeenCalledTimes(1)
+    })
   })
 })

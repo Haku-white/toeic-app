@@ -9,6 +9,7 @@ import {
   getVocabTagByCode,
   submitVocabReview,
 } from '../lib/queries/vocab'
+import { SESSION_QUERY_OPTIONS } from '../lib/queries/sessionQueryOptions'
 import { computeNextState, type FsrsRatingKey } from '../lib/fsrs'
 import { useVocabSessionStore } from '../stores/vocabSessionStore'
 import AskTutorPanel from '../components/AskTutorPanel'
@@ -43,6 +44,7 @@ export default function VocabReview() {
   const { data: cards, isLoading, isError, error } = useQuery({
     queryKey: ['vocab-due', userId, tagCode ?? null],
     queryFn: () => getDueVocabCards(userId, 20, tagCode),
+    ...SESSION_QUERY_OPTIONS,
   })
   // codeはURL用の英語スラッグ（16章）のため、日本語UIでの表示にはvocab_tags.nameを解決して使う。
   // 解決できるまで（読み込み中・該当タグ無し）はtagCodeをそのままフォールバック表示する。
@@ -67,20 +69,31 @@ export default function VocabReview() {
 
   // SRS進捗ハブ（31章）の簡易版向け: セッション開始時点のスナップショット。セッション中に
   // invalidateQueriesを呼ばないため、この結果がそのまま「開始前」の値として保持され続ける。
+  // 語彙タグ一覧画面の['vocab-progress-stats']とはキャッシュを分ける（あちらのキャッシュが残っていると、
+  // 前回セッション前の古い値が「開始前」として使われうるため）。セッション用オプションで途中の再取得も止める。
   const { data: progressStatsBefore } = useQuery({
-    queryKey: ['vocab-progress-stats', userId],
+    queryKey: ['vocab-progress-stats', userId, 'session-start'],
     queryFn: () => getVocabProgressStats(userId),
+    ...SESSION_QUERY_OPTIONS,
   })
   const sessionProgressStats = useMemo(
     () => (progressStatsBefore ? applySessionTransitions(progressStatsBefore, sessionTransitions) : null),
     [progressStatsBefore, sessionTransitions],
   )
 
+  // 評価の送信中フラグ。mutation.isPendingはReact Queryの通知(setTimeout経由)を待って再レンダーされるまで
+  // keydownハンドラのクロージャに反映されないため、1〜4キーを素早く2回押すと同じカードが二重送信されていた。
+  // refならmutate直前に同期的に立てられる。
+  const isSubmittingRef = useRef(false)
+
   const mutation = useMutation({
     mutationFn: submitVocabReview,
     onSuccess: (data, variables) => {
       recordTransition({ before: variables.currentProgress, after: data })
       advance()
+    },
+    onSettled: () => {
+      isSubmittingRef.current = false
     },
   })
 
@@ -94,7 +107,8 @@ export default function VocabReview() {
 
   const handleRate = useCallback(
     (rating: FsrsRatingKey) => {
-      if (!currentCard) return
+      if (!currentCard || isSubmittingRef.current) return
+      isSubmittingRef.current = true
       const revealedAt = revealedAtRef.current
       const now = Date.now()
       const responseTimeMs = revealedAt ? now - revealedAt : undefined
@@ -117,6 +131,8 @@ export default function VocabReview() {
   // 個別に判定してEnterで戻るリンクへ遷移できるようにする。
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // キー長押しの自動リピートは無視する（評価の連続送信や、完了画面の即時スキップを防ぐ）
+      if (event.repeat) return
       if (isSessionComplete) {
         if (event.key === 'Enter') navigate(backTo)
         return
@@ -259,6 +275,11 @@ export default function VocabReview() {
                 )
               })}
             </div>
+            {mutation.isError && (
+              <p role="alert" className="text-xs text-incorrect-600">
+                保存に失敗しました。もう一度評価してください。
+              </p>
+            )}
           </div>
         )}
       </div>
